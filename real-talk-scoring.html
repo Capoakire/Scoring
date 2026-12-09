@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Real Talk video scoring</title>
+<style>
+:root{--bg:#fff7ad;--ink:#111;--blue:#b3dcfb;--green:#cbf0d2;--pink:#ffd1dc;--card:#fffdf0;--line:#111}
+@media (prefers-color-scheme:dark){:root{--bg:#2b2a14;--ink:#f6f3d0;--blue:#1f4562;--green:#24492f;--pink:#5a2c3a;--card:#38371c;--line:#f6f3d0}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 "Trebuchet MS","Segoe UI",system-ui,sans-serif;padding:20px}
+main{max-width:1000px;margin:0 auto}
+h1{font-size:2rem;margin:0 0 4px}
+h2{margin:0 0 10px;font-size:1.3rem}
+.sub{margin:0 0 18px}
+.pairs{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:760px){.pairs{grid-template-columns:1fr}}
+.stu{background:var(--card);border:3px solid var(--line);padding:14px}
+.stu header{display:flex;gap:10px;align-items:center;margin-bottom:10px}
+.stu header h2{margin:0}
+input[type=text]{font:inherit;padding:6px 8px;border:2px solid var(--line);background:var(--card);color:var(--ink);width:100%}
+.crit{padding:10px;margin:10px 0;border:2px solid var(--line)}
+.speak{background:var(--blue)}.act{background:var(--green)}
+.crit h3{margin:0 0 6px;font-size:1.05rem;display:flex;justify-content:space-between}
+.crit label{display:flex;gap:8px;align-items:flex-start;margin:4px 0;cursor:pointer}
+.crit input{margin-top:5px;width:18px;height:18px;flex:none}
+.pick{display:flex;gap:6px;margin-top:8px;align-items:center;flex-wrap:wrap}
+button{font:inherit;cursor:pointer;border:2px solid var(--line);background:var(--card);color:var(--ink);padding:5px 12px}
+button:focus-visible,input:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+button.on{background:var(--ink);color:var(--bg)}
+.tot{font-size:1.4rem;font-weight:700;background:var(--pink);padding:6px 12px;display:inline-block;border:2px solid var(--line);margin-top:6px}
+.res{margin-top:18px;background:var(--card);border:3px solid var(--line);padding:14px}
+.res p{margin:6px 0}
+.big{background:var(--pink);border:2px solid var(--line);padding:8px 12px;display:inline-block;margin:4px 8px 4px 0;font-weight:700}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+table{border-collapse:collapse;width:100%;margin-top:8px}
+th,td{border:2px solid var(--line);padding:6px 8px;text-align:left}
+th{background:var(--blue)}
+.wrap{overflow-x:auto}
+.muted{opacity:.75;font-size:.92rem}
+</style>
+</head>
+<body>
+<main>
+<h1>Real Talk video scoring</h1>
+<p class="sub">Watch each video, tick what you saw, and check the suggested scores. Each video is scored out of 15.</p>
+
+<div class="pairs" id="pairs"></div>
+
+<section class="res">
+  <h2>Final scores</h2>
+  <div id="calc"></div>
+  <div class="row">
+    <label>Pair name/number <input type="text" id="pairName" placeholder="e.g. Pair 3" style="width:160px"></label>
+    <button id="add">Add pair to spreadsheet</button>
+  </div>
+</section>
+
+<section class="res">
+  <h2>Spreadsheet</h2>
+  <div class="wrap"><table id="sheet"></table></div>
+  <div class="row">
+    <button id="dl">Download as Word document</button>
+    <button id="clear">Clear spreadsheet</button>
+  </div>
+  <p class="muted">The Word file is a .doc that opens in Word with a table. The spreadsheet stays only while this page is open, so download before closing.</p>
+</section>
+</main>
+
+<script>
+const CRIT = [
+ {k:'flu',name:'Fluency',max:3,cls:'speak',qs:[
+  'Did they speak without long pauses or silences?',
+  'Did they finish their sentences without stopping and restarting?',
+  'Did they sound natural, not reading or reciting word by word?']},
+ {k:'ryt',name:'Rythmn',max:4,cls:'speak',qs:[
+  'Was their speed comfortable, not too fast or too slow?',
+  'Did they stress the important words in sentences?',
+  'Did their voice go up and down naturally (questions, surprise)?',
+  'Did they answer their partner on time, with smooth turn-taking?']},
+ {k:'cre',name:'Creativity',max:4,cls:'act',qs:[
+  'Did they add their own ideas beyond the script?',
+  'Did they use a character, props or a setting?',
+  'Did they use new words or expressions in a fresh way?',
+  'Was the video fun, surprising or memorable?']},
+ {k:'emo',name:'Emotion/movement',max:4,cls:'act',qs:[
+  'Did their face show feelings that match the words?',
+  'Did they use gestures or body movement?',
+  'Did their voice tone show emotion?',
+  'Did they look at and react to their partner?']}
+];
+const S = {1:{},2:{}};
+const rows = [];
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function build(){
+  $('pairs').innerHTML = [1,2].map(p=>`
+   <section class="stu">
+    <header><h2>P${p}</h2><input type="text" id="num${p}" placeholder="Student number" aria-label="P${p} student number"></header>
+    <p class="muted" style="margin:0">Video: the student who starts the conversation.</p>
+    ${CRIT.map(c=>`
+     <div class="crit ${c.cls}">
+      <h3><span>${c.name}</span><span>0–${c.max}</span></h3>
+      ${c.qs.map((q,i)=>`<label><input type="checkbox" data-p="${p}" data-k="${c.k}" data-i="${i}"><span>${q}</span></label>`).join('')}
+      <div class="pick" id="pick-${p}-${c.k}"></div>
+     </div>`).join('')}
+    <div class="tot" id="tot${p}"></div>
+   </section>`).join('');
+  [1,2].forEach(p=>CRIT.forEach(c=>{S[p][c.k]={checks:0,score:0,manual:false}}));
+  document.querySelectorAll('input[type=checkbox]').forEach(cb=>cb.addEventListener('change',()=>{
+    const {p,k}=cb.dataset;
+    const n=document.querySelectorAll(`input[data-p="${p}"][data-k="${k}"]:checked`).length;
+    const o=S[p][k]; o.checks=n; o.score=n; o.manual=false; render();
+  }));
+  render();
+}
+function pickerHTML(p,c){
+  const sc=S[p][c.k].score; let h='<span>Score:</span>';
+  for(let i=0;i<=c.max;i++) h+=`<button data-p="${p}" data-k="${c.k}" data-v="${i}" class="${i===sc?'on':''}">${i}</button>`;
+  return h;
+}
+function total(p){return CRIT.reduce((a,c)=>a+S[p][c.k].score,0)}
+let bonus=null; // null = auto
+function suggestBonus(d){return d>5?(d>=8?2:1):0}
+function calc(){
+  const t1=total(1),t2=total(2),diff=Math.abs(t1-t2),avg=(t1+t2)/2;
+  const hi=t1>t2?1:t2>t1?2:0;
+  const eligible=diff>5&&hi;
+  const sug=eligible?suggestBonus(diff):0;
+  const b=eligible?(bonus===null?sug:bonus):0;
+  const f1=Math.min(15,avg+(hi===1?b:0)), f2=Math.min(15,avg+(hi===2?b:0));
+  return {t1,t2,diff,avg,hi,eligible,sug,b,f1,f2};
+}
+const fmt=n=>Number.isInteger(n)?n:n.toFixed(1);
+function render(){
+  CRIT.forEach(c=>[1,2].forEach(p=>{$(`pick-${p}-${c.k}`).innerHTML=pickerHTML(p,c)}));
+  document.querySelectorAll('.pick button').forEach(b=>b.onclick=()=>{
+    const o=S[b.dataset.p][b.dataset.k]; o.score=+b.dataset.v; o.manual=true; render();
+  });
+  [1,2].forEach(p=>$('tot'+p).textContent=`P${p} video score: ${total(p)} / 15`);
+  const r=calc();
+  let h=`<p>Average of the two videos: <span class="big">${fmt(r.avg)}</span> (P1 ${r.t1}, P2 ${r.t2}, difference ${r.diff})</p>`;
+  if(r.eligible){
+    h+=`<p>The difference is over 5 points, so <b>P${r.hi}</b> can get extra points for the better video. Suggested: +${r.sug}.</p>
+    <div class="pick"><span>Bonus for P${r.hi}:</span>${[0,1,2].map(v=>`<button data-b="${v}" class="${v===r.b?'on':''}">+${v}</button>`).join('')}</div>`;
+  } else h+=`<p>The difference is 5 points or less, so both students get the average.</p>`;
+  h+=`<p style="margin-top:12px"><span class="big">P1 final: ${fmt(r.f1)}</span><span class="big">P2 final: ${fmt(r.f2)}</span></p>`;
+  $('calc').innerHTML=h;
+  document.querySelectorAll('[data-b]').forEach(b=>b.onclick=()=>{bonus=+b.dataset.b;render()});
+}
+function sheet(){
+  const t=$('sheet');
+  if(!rows.length){t.innerHTML='<tr><td>No pairs yet. Score a pair and add it above.</td></tr>';return}
+  t.innerHTML='<tr><th>Pair</th><th>Student number</th><th>Role</th><th>Video score (/15)</th><th>Average</th><th>Bonus</th><th>Final score (/15)</th><th></th></tr>'+
+  rows.map((r,i)=>`<tr><td>${esc(r.pair)}</td><td>${esc(r.num)}</td><td>${r.role}</td><td>${r.raw}</td><td>${fmt(r.avg)}</td><td>${r.bonus?'+'+r.bonus:'0'}</td><td><b>${fmt(r.final)}</b></td><td><button data-del="${i}">Remove</button></td></tr>`).join('');
+  t.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{
+    const pair=rows[+b.dataset.del].pair; // remove both rows of the same entry
+    const id=rows[+b.dataset.del].id;
+    for(let i=rows.length-1;i>=0;i--) if(rows[i].id===id) rows.splice(i,1);
+    sheet();
+  });
+}
+$('add').onclick=()=>{
+  const r=calc(), id=Date.now(), pair=$('pairName').value.trim()||('Pair '+(new Set(rows.map(x=>x.id)).size+1));
+  rows.push({id,pair,num:$('num1').value.trim()||'—',role:'P1',raw:r.t1,avg:r.avg,bonus:r.hi===1?r.b:0,final:r.f1});
+  rows.push({id,pair,num:$('num2').value.trim()||'—',role:'P2',raw:r.t2,avg:r.avg,bonus:r.hi===2?r.b:0,final:r.f2});
+  sheet();
+  // reset for next pair
+  document.querySelectorAll('input[type=checkbox]').forEach(c=>c.checked=false);
+  $('num1').value='';$('num2').value='';$('pairName').value='';bonus=null;
+  [1,2].forEach(p=>CRIT.forEach(c=>S[p][c.k]={checks:0,score:0,manual:false}));
+  render();
+};
+$('clear').onclick=()=>{ if(rows.length && confirm('Clear all rows?')){rows.length=0;sheet()} };
+$('dl').onclick=()=>{
+  if(!rows.length){alert('Add at least one pair first.');return}
+  const body=rows.map(r=>`<tr><td>${esc(r.pair)}</td><td>${esc(r.num)}</td><td>${r.role}</td><td>${r.raw}</td><td>${fmt(r.avg)}</td><td>${r.bonus?'+'+r.bonus:'0'}</td><td><b>${fmt(r.final)}</b></td></tr>`).join('');
+  const html=`<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>Real Talk video scores</title>
+  <style>body{font-family:Calibri,Arial,sans-serif}table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:5px 8px;text-align:left}th{background:#b3dcfb}</style></head><body>
+  <h1>Real Talk video scores</h1><p>Date: ${new Date().toLocaleDateString()}</p>
+  <table><tr><th>Pair</th><th>Student number</th><th>Role</th><th>Video score (/15)</th><th>Average</th><th>Bonus</th><th>Final score (/15)</th></tr>${body}</table></body></html>`;
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(['\ufeff',html],{type:'application/msword'}));
+  a.download='real-talk-scores.doc';
+  document.body.appendChild(a);a.click();a.remove();
+};
+build();sheet();
+</script>
+</body>
+</html>
