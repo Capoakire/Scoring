@@ -35,7 +35,7 @@ button.on{background:var(--ink);color:var(--bg)}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
 table{border-collapse:collapse;width:100%;margin-top:8px}
 th,td{border:2px solid var(--line);padding:6px 8px;text-align:left}
-th{background:var(--blue)}
+th{background:var(--blue)}th button{border:0;background:none;font-weight:700;padding:0;width:100%;text-align:left}
 .wrap{overflow-x:auto}
 .muted{opacity:.75;font-size:.92rem}
 </style>
@@ -63,7 +63,7 @@ th{background:var(--blue)}
     <button id="dl">Download as Word document</button>
     <button id="clear">Clear spreadsheet</button>
   </div>
-  <p class="muted">The Word file is a .doc that opens in Word with a table. The spreadsheet stays only while this page is open, so download before closing.</p>
+  <p class="muted">Click a column title to sort (click again to reverse). The Word file follows the current sort. The Word file is a .doc that opens in Word with a table. The spreadsheet stays only while this page is open, so download before closing.</p>
 </section>
 </main>
 
@@ -149,13 +149,27 @@ function render(){
   $('calc').innerHTML=h;
   document.querySelectorAll('[data-b]').forEach(b=>b.onclick=()=>{bonus=+b.dataset.b;render()});
 }
+let sortKey=null,sortDir=1;
+const COLS=[['pair','Pair'],['num','Student number'],['role','Role'],['raw','Video score (/15)'],['avg','Average'],['bonus','Bonus'],['final','Final score (/15)']];
+function sorted(){
+  const a=rows.map((r,i)=>({r,i}));
+  if(sortKey) a.sort((x,y)=>{
+    const c=String(x.r[sortKey]).localeCompare(String(y.r[sortKey]),undefined,{numeric:true});
+    return (c*sortDir)||(x.i-y.i);
+  });
+  return a.map(o=>o.r);
+}
+const cell=(r,k)=>k==='avg'||k==='final'?fmt(r[k]):k==='bonus'?(r.bonus?'+'+r.bonus:'0'):esc(r[k]);
 function sheet(){
   const t=$('sheet');
   if(!rows.length){t.innerHTML='<tr><td>No pairs yet. Score a pair and add it above.</td></tr>';return}
-  t.innerHTML='<tr><th>Pair</th><th>Student number</th><th>Role</th><th>Video score (/15)</th><th>Average</th><th>Bonus</th><th>Final score (/15)</th><th></th></tr>'+
-  rows.map((r,i)=>`<tr><td>${esc(r.pair)}</td><td>${esc(r.num)}</td><td>${r.role}</td><td>${r.raw}</td><td>${fmt(r.avg)}</td><td>${r.bonus?'+'+r.bonus:'0'}</td><td><b>${fmt(r.final)}</b></td><td><button data-del="${i}">Remove</button></td></tr>`).join('');
+  t.innerHTML='<tr>'+COLS.map(([k,n])=>`<th><button data-sort="${k}" aria-label="Sort by ${n}">${n}${sortKey===k?(sortDir>0?' \u25B2':' \u25BC'):''}</button></th>`).join('')+'<th></th></tr>'+
+  sorted().map(r=>'<tr>'+COLS.map(([k])=>`<td>${k==='final'?'<b>'+cell(r,k)+'</b>':cell(r,k)}</td>`).join('')+`<td><button data-del="${rows.indexOf(r)}">Remove</button></td></tr>`).join('');
+  t.querySelectorAll('[data-sort]').forEach(b=>b.onclick=()=>{
+    const k=b.dataset.sort; if(sortKey===k) sortDir=-sortDir; else {sortKey=k;sortDir=1}
+    sheet();
+  });
   t.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{
-    const pair=rows[+b.dataset.del].pair; // remove both rows of the same entry
     const id=rows[+b.dataset.del].id;
     for(let i=rows.length-1;i>=0;i--) if(rows[i].id===id) rows.splice(i,1);
     sheet();
@@ -175,7 +189,7 @@ $('add').onclick=()=>{
 $('clear').onclick=()=>{ if(rows.length && confirm('Clear all rows?')){rows.length=0;sheet()} };
 $('dl').onclick=()=>{
   if(!rows.length){alert('Add at least one pair first.');return}
-  const body=rows.map(r=>`<tr><td>${esc(r.pair)}</td><td>${esc(r.num)}</td><td>${r.role}</td><td>${r.raw}</td><td>${fmt(r.avg)}</td><td>${r.bonus?'+'+r.bonus:'0'}</td><td><b>${fmt(r.final)}</b></td></tr>`).join('');
+  const body=sorted().map(r=>'<tr>'+COLS.map(([k])=>`<td>${k==='final'?'<b>'+cell(r,k)+'</b>':cell(r,k)}</td>`).join('')+'</tr>').join('');
   const html=`<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>Real Talk video scores</title>
   <style>body{font-family:Calibri,Arial,sans-serif}table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:5px 8px;text-align:left}th{background:#b3dcfb}</style></head><body>
   <h1>Real Talk video scores</h1><p>Date: ${new Date().toLocaleDateString()}</p>
