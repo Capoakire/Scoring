@@ -63,7 +63,7 @@ th{background:var(--blue)}th button{border:0;background:none;font-weight:700;pad
     <button id="dl">Download as Word document</button>
     <button id="clear">Clear spreadsheet</button>
   </div>
-  <p class="muted">Click a column title to sort (click again to reverse). The Word file follows the current sort. The Word file is a .doc that opens in Word with a table. The spreadsheet stays only while this page is open, so download before closing.</p>
+  <p class="muted">Click a column title to sort (click again to reverse). The Word file follows the current sort. The Word file is a .doc that opens in Word with a table. The spreadsheet is saved in this browser on this computer, but download the Word file regularly as a backup.</p>
 </section>
 </main>
 
@@ -149,8 +149,10 @@ function render(){
   $('calc').innerHTML=h;
   document.querySelectorAll('[data-b]').forEach(b=>b.onclick=()=>{bonus=+b.dataset.b;render()});
 }
+function save(){try{localStorage.setItem('realtalk_rows',JSON.stringify(rows))}catch(e){}}
+try{const d=JSON.parse(localStorage.getItem('realtalk_rows')||'[]');if(Array.isArray(d))rows.push(...d)}catch(e){}
 let sortKey=null,sortDir=1;
-const COLS=[['pair','Pair'],['num','Student number'],['role','Role'],['raw','Video score (/15)'],['avg','Average'],['bonus','Bonus'],['final','Final score (/15)']];
+const COLS=[['pair','Pair'],['num','Student number'],['role','Role'],['flu','Fluency (/3)'],['ryt','Rythmn (/4)'],['cre','Creativity (/4)'],['emo','Emotion/movement (/4)'],['raw','Video score (/15)'],['avg','Average'],['bonus','Bonus'],['final','Final score (/15)']];
 function sorted(){
   const a=rows.map((r,i)=>({r,i}));
   if(sortKey) a.sort((x,y)=>{
@@ -172,13 +174,15 @@ function sheet(){
   t.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{
     const id=rows[+b.dataset.del].id;
     for(let i=rows.length-1;i>=0;i--) if(rows[i].id===id) rows.splice(i,1);
-    sheet();
+    save();sheet();
   });
 }
 $('add').onclick=()=>{
   const r=calc(), id=Date.now(), pair=$('pairName').value.trim()||('Pair '+(new Set(rows.map(x=>x.id)).size+1));
-  rows.push({id,pair,num:$('num1').value.trim()||'—',role:'P1',raw:r.t1,avg:r.avg,bonus:r.hi===1?r.b:0,final:r.f1});
-  rows.push({id,pair,num:$('num2').value.trim()||'—',role:'P2',raw:r.t2,avg:r.avg,bonus:r.hi===2?r.b:0,final:r.f2});
+  const cat=p=>({flu:S[p].flu.score,ryt:S[p].ryt.score,cre:S[p].cre.score,emo:S[p].emo.score});
+  rows.push({id,pair,num:$('num1').value.trim()||'—',role:'P1',...cat(1),raw:r.t1,avg:r.avg,bonus:r.hi===1?r.b:0,final:r.f1});
+  rows.push({id,pair,num:$('num2').value.trim()||'—',role:'P2',...cat(2),raw:r.t2,avg:r.avg,bonus:r.hi===2?r.b:0,final:r.f2});
+  save();
   sheet();
   // reset for next pair
   document.querySelectorAll('input[type=checkbox]').forEach(c=>c.checked=false);
@@ -186,14 +190,14 @@ $('add').onclick=()=>{
   [1,2].forEach(p=>CRIT.forEach(c=>S[p][c.k]={checks:0,score:0,manual:false}));
   render();
 };
-$('clear').onclick=()=>{ if(rows.length && confirm('Clear all rows?')){rows.length=0;sheet()} };
+$('clear').onclick=()=>{ if(rows.length && confirm('Clear all rows?')){rows.length=0;save();sheet()} };
 $('dl').onclick=()=>{
   if(!rows.length){alert('Add at least one pair first.');return}
   const body=sorted().map(r=>'<tr>'+COLS.map(([k])=>`<td>${k==='final'?'<b>'+cell(r,k)+'</b>':cell(r,k)}</td>`).join('')+'</tr>').join('');
   const html=`<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>Real Talk video scores</title>
   <style>body{font-family:Calibri,Arial,sans-serif}table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:5px 8px;text-align:left}th{background:#b3dcfb}</style></head><body>
   <h1>Real Talk video scores</h1><p>Date: ${new Date().toLocaleDateString()}</p>
-  <table><tr><th>Pair</th><th>Student number</th><th>Role</th><th>Video score (/15)</th><th>Average</th><th>Bonus</th><th>Final score (/15)</th></tr>${body}</table></body></html>`;
+  <table><tr>${COLS.map(([k,n])=>'<th>'+n+'</th>').join('')}</tr>${body}</table></body></html>`;
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob(['\ufeff',html],{type:'application/msword'}));
   a.download='real-talk-scores.doc';
